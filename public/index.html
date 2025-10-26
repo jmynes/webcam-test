@@ -1,33 +1,162 @@
 <!DOCTYPE html>
 <html>
+  <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 16px;
+        background: #fafafa;
+        color: #222;
+      }
+      h2 {
+        margin-bottom: 0.5em;
+      }
+      .video-wrap {
+        position: relative;
+        display: inline-block;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
+      }
+      video {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        background: #000;
+      }
+      #info {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        padding: 6px 10px;
+        font-size: 12px;
+        line-height: 1;
+        color: #fff;
+        background: rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(4px);
+        border-radius: 999px;
+        pointer-events: none;
+        user-select: none;
+        max-width: calc(100% - 16px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #debug {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        background: #fff;
+        font-family: monospace;
+        font-size: 12px;
+        white-space: pre-wrap;
+        overflow-x: auto;
+      }
+      .controls {
+        margin: 12px 0;
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      button {
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 0;
+        cursor: pointer;
+        background: #1976d2;
+        color: white;
+      }
+      button:hover {
+        background: #145da0;
+      }
+      canvas {
+        display: block;
+        max-width: 100%;
+        margin-top: 12px;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+      }
+    </style>
+  </head>
   <body>
-    <h2>Take a photo</h2>
-    <video id="camera" autoplay playsinline></video>
-    <button id="capture">Capture</button>
+    <h2>Take a Photo</h2>
+
+    <div class="video-wrap">
+      <video id="camera" autoplay playsinline></video>
+      <div id="info">Starting camera…</div>
+    </div>
+
+    <div class="controls">
+      <button id="capture">Capture</button>
+    </div>
+
     <canvas id="preview"></canvas>
+    <div id="debug"></div>
 
     <script>
-      const video = document.getElementById('camera');
-      const canvas = document.getElementById('preview');
-      const ctx = canvas.getContext('2d');
+      const video = document.getElementById("camera");
+      const canvas = document.getElementById("preview");
+      const ctx = canvas.getContext("2d");
+      const info = document.getElementById("info");
+      const debug = document.getElementById("debug");
+      let mediaStream;
 
       async function startCamera() {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        video.srcObject = stream;
+        const isPortrait = window.innerHeight > window.innerWidth;
+
+        const constraints = {
+          video: {
+            facingMode: { ideal: "user" }, // use "environment" for rear cam on phones
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            frameRate: { ideal: 30 },
+            aspectRatio: { ideal: isPortrait ? 9 / 16 : 16 / 9 },
+          },
+        };
+
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+          const track = mediaStream.getVideoTracks()[0];
+          const settings = track.getSettings();
+          const caps = track.getCapabilities ? track.getCapabilities() : {};
+
+          info.textContent = `Camera active at ${settings.width}×${settings.height} @ ${settings.frameRate || "?"}fps`;
+          video.srcObject = mediaStream;
+
+          // Pretty-print settings and capabilities
+          debug.textContent =
+            "🎥 getUserMedia() Info\n" +
+            JSON.stringify({ settings, capabilities: caps }, null, 2);
+
+        } catch (err) {
+          console.error("Error starting camera:", err);
+          info.textContent = "Error: " + err.message;
+          debug.textContent = err.stack;
+        }
       }
 
-      document.getElementById('capture').onclick = () => {
+      document.getElementById("capture").onclick = async () => {
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
         ctx.drawImage(video, 0, 0);
-        canvas.toBlob(async blob => {
+
+        canvas.toBlob(async (blob) => {
           const form = new FormData();
-          form.append('photo', blob, 'capture.jpg');
-          await fetch('/upload', { method: 'POST', body: form });
-        }, 'image/jpeg');
+          form.append("photo", blob, "capture.jpg");
+          const res = await fetch("/upload", { method: "POST", body: form });
+          info.textContent = await res.text();
+          setTimeout(() => {
+            const track = mediaStream.getVideoTracks()[0];
+            const s = track.getSettings();
+            info.textContent = `Camera active at ${s.width}×${s.height}`;
+          }, 1500);
+        }, "image/jpeg", 0.9);
       };
 
       startCamera();
     </script>
   </body>
 </html>
+
